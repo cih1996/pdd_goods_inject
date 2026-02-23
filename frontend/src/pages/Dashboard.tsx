@@ -1,9 +1,8 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { wsService } from '../api/ws';
-import type { DeviceRecord, DeviceListResponseData, UserFile, GetDeviceListResponse } from '../types/websocket';
-import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
-import { Smartphone, RefreshCw, Power, CheckSquare, Square, Download, Shield, Loader2, CheckCircle2, Circle, Play, Search, FileJson, AlertTriangle, Trash2, Award, Upload, Zap, Copy, UserCheck } from 'lucide-react';
+import type { DeviceRecord, UserFile, GetDeviceListResponse } from '../types/websocket';
+import { Smartphone, RefreshCw, Power, CheckSquare, Square, Download, Loader2, CheckCircle2, Play, Search, FileJson, AlertTriangle, Trash2, Award, Zap, Copy, UserCheck } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 
 // Device action status state
@@ -102,6 +101,8 @@ export function Dashboard() {
               if (Array.isArray(res.data)) {
                   const devResp = res.data.find((d: any) => d.deviceId === deviceId);
                   output = devResp ? devResp.data : "";
+              } else if (typeof res.data === 'string') {
+                  output = res.data;
               } else if (res.data.data && typeof res.data.data === 'string') {
                   output = res.data.data;
               }
@@ -165,6 +166,8 @@ export function Dashboard() {
                   if (Array.isArray(res.data)) {
                       const devResp = res.data.find((d: any) => d.deviceId === deviceId);
                       content = devResp ? devResp.data : "";
+                  } else if (typeof res.data === 'string') {
+                      content = res.data;
                   } else if (res.data.data && typeof res.data.data === 'string') {
                       content = res.data.data;
                   }
@@ -276,56 +279,6 @@ export function Dashboard() {
       }
   };
 
-  const handleRoot = async () => {
-      if (selectedDevices.length === 0) {
-          alert("请先选择设备");
-          return;
-      }
-      
-      for (const deviceId of selectedDevices) {
-          updateDeviceState(deviceId, { status: 'rooting', message: '正在请求Root...' });
-          try {
-              await wsService.sendRequest('getRoot', { 
-                  data: { deviceId, pkg: 'com.xunmeng.pinduoduo' } 
-              });
-              updateDeviceState(deviceId, { status: 'completed', message: 'Root请求已发送' });
-          } catch (e: any) {
-              console.error(`Root failed for ${deviceId}`, e);
-              updateDeviceState(deviceId, { status: 'error', message: e.message || 'Root失败' });
-          }
-      }
-  };
-
-  const handleUpload = async () => {
-      if (selectedDevices.length === 0) {
-          alert("请先选择设备");
-          return;
-      }
-      
-      const url = prompt("请输入APK下载地址:");
-      if (!url) return;
-      
-      setBulkActionLoading(true);
-      try {
-          // Send request for all selected devices at once (or one by one if API requires)
-          // The API definition says 'devices: number[]', so it supports bulk.
-          await wsService.sendRequest('downLoadInstallApp', {
-              data: {
-                  devices: selectedDevices,
-                  name: 'pinduoduo_inject_update.apk', 
-                  url: url,
-                  install: true,
-                  receive: true
-              }
-          });
-          alert("安装任务已提交");
-      } catch (e: any) {
-          alert("任务提交失败: " + e.message);
-      } finally {
-          setBulkActionLoading(false);
-      }
-  };
-
   const checkLoginStatus = async (deviceId: number) => {
        try {
            const cmd = 'su -c "cat /data/data/com.xunmeng.pinduoduo/files/pinUserFile"';
@@ -338,6 +291,8 @@ export function Dashboard() {
                if (Array.isArray(res.data)) {
                     const devResp = res.data.find((d: any) => d.deviceId === deviceId);
                     output = devResp ? devResp.data : "";
+               } else if (typeof res.data === 'string') {
+                    output = res.data;
                } else if (res.data.data && typeof res.data.data === 'string') {
                     output = res.data.data;
                }
@@ -372,6 +327,8 @@ export function Dashboard() {
                if (Array.isArray(res.data)) {
                     const devResp = res.data.find((d: any) => d.deviceId === deviceId);
                     output = devResp ? devResp.data : "";
+               } else if (typeof res.data === 'string') {
+                    output = res.data;
                } else if (res.data.data && typeof res.data.data === 'string') {
                     output = res.data.data;
                }
@@ -388,26 +345,6 @@ export function Dashboard() {
        checkLoginStatus(deviceId);
   };
 
-  const waitForDownloadTask = (deviceId: number, url: string, timeoutMs = 10000): Promise<string> => {
-    return new Promise((resolve, reject) => {
-        // Fallback: wait for UpstreamMessage if direct response doesn't contain ID (unlikely but safe)
-        const cleanup = wsService.addMessageHandler((msg: any) => {
-            if (msg.type === 'UpstreamMessage' && msg.data && msg.data.deviceId === deviceId) {
-                const innerData = msg.data.data;
-                if (innerData && innerData.url === url && innerData.id) {
-                    cleanup();
-                    resolve(String(innerData.id));
-                }
-            }
-        });
-        
-        setTimeout(() => {
-            cleanup();
-            reject(new Error("等待下载任务ID超时"));
-        }, timeoutMs);
-    });
-  };
-
   const monitorDownloadProgress = async (deviceId: number, taskId: string) => {
       let status = 0;
       let attempts = 0;
@@ -418,8 +355,8 @@ export function Dashboard() {
                   data: { deviceId, id: taskId }
               });
               
-              if (res.data && res.data.data) {
-                  const progressData = res.data.data;
+              if (res.data) {
+                  const progressData = res.data.data || res.data;
                   status = progressData.status; // 3 = success
                   // progressData.process is 0-1
                   updateDeviceState(deviceId, { 
@@ -644,7 +581,7 @@ export function Dashboard() {
       }
   };
 
-  const handleDownloadCache = async (e: React.MouseEvent, state: DeviceState, deviceId: number) => {
+  const handleDownloadCache = async (e: React.MouseEvent, _state: DeviceState, deviceId: number) => {
       e.stopPropagation(); // Prevent card selection toggle
       
       try {
@@ -659,6 +596,8 @@ export function Dashboard() {
               if (Array.isArray(res.data)) {
                   const devResp = res.data.find((d: any) => d.deviceId === deviceId);
                   content = devResp ? devResp.data : "";
+              } else if (typeof res.data === 'string') {
+                  content = res.data;
               } else if (res.data.data && typeof res.data.data === 'string') {
                   content = res.data.data;
               }
